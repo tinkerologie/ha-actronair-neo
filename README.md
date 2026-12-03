@@ -1,5 +1,6 @@
 # ActronAir Neo for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 <!-- BADGES:START -->
 
 [![Marketplace and HACS](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-orange.svg)](https://www.hacs.xyz/docs/marketplace/)
@@ -9,6 +10,7 @@
 [![License](https://img.shields.io/github/license/tinkerologie/ha-actronair-neo)](./LICENSE)
 
 <!-- BADGES:END -->
+<!-- ha-marketplace:exclude-end -->
 
 Control and monitor your ActronAir Neo air conditioner from Home Assistant.
 Set the temperature, select a mode, and control the zones that your system supports.
@@ -18,9 +20,10 @@ The integration gets updates from the ActronAir cloud through MQTT.
 If MQTT is unavailable, the integration polls the cloud every 30 seconds by default.
 The integration also supports Que outdoor units with Neo controllers.
 
-## Install
-
 You need Home Assistant 2026.11.0 or later and an ActronAir account with access to your system.
+
+<!-- ha-marketplace:exclude-start -->
+## Install
 
 ### Install with HACS
 
@@ -52,6 +55,7 @@ sha256sum -c SHA256SUMS
 gh attestation verify actronair_neo.zip --repo tinkerologie/ha-actronair-neo
 gh release verify-asset TAG actronair_neo.zip --repo tinkerologie/ha-actronair-neo
 ```
+<!-- ha-marketplace:exclude-end -->
 
 ## Set up the integration
 
@@ -159,6 +163,7 @@ You can set a `title` on each card.
 3. If the problem continues, [open a GitHub issue](https://github.com/tinkerologie/ha-actronair-neo/issues/new/choose).
 4. Before you attach diagnostics, remove any private information.
 
+<!-- ha-marketplace:exclude-start -->
 ## Contribute
 
 Read the [contribution guide](./CONTRIBUTING.md) for setup and test procedures.
@@ -168,3 +173,4 @@ See the [changelog](./CHANGELOG.md) for changes in each release.
 
 The integration uses the [Apache License 2.0](./LICENSE).
 Independent contributors maintain this integration. ActronAir owns its trademarks.
+<!-- ha-marketplace:exclude-end -->
