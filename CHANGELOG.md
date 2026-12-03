@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-03
+
 ### Fixed
 
 - Neo realtime MQTT push no longer enters a ~1 Hz reconnect and `getAll` storm when multiple Home Assistant instances (such as production and a dev/beta instance) monitor the same ActronAir Neo system (#256, #257). Each session now uses a unique per-session `client_id` with `clean_session=True`, reconnect backoff only resets after a session remains connected for 30 seconds, `getAll` full-status requests are rate-limited to once every 60 seconds, and NUL-corrupted (`\x00`) `mwc/full-status` payloads are dropped cleanly at `DEBUG` instead of spamming JSON decode warnings.
