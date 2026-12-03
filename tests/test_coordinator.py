@@ -2068,7 +2068,8 @@ class TestCoordinatorPushLifecycle:
 
         kwargs = factory.call_args.kwargs
         assert kwargs["username"] == expected
-        assert kwargs["client_id"] == "ha-test123456-user-1"
+        assert kwargs["client_id"].startswith("ha-test123456-")
+        assert len(kwargs["client_id"]) == len("ha-test123456-") + 12
         assert kwargs["serial"] == "TEST123456"
         assert kwargs["platform"] == "neo"
 

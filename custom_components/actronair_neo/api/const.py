@@ -53,6 +53,12 @@ ENDPOINT_REALTIME_DETAILS: Final = "/api/v0/messaging/connection/details"
 MQTT_KEEPALIVE: Final = 60  # seconds
 MQTT_RECONNECT_INITIAL: Final = 0.5  # seconds
 MQTT_RECONNECT_MAX: Final = 60.0  # seconds
+# Minimum time a session must remain connected before resetting reconnect backoff.
+# Prevents a tight reconnect loop when the broker drops connections right after CONNACK.
+MQTT_STABLE_CONNECTION_SECONDS: Final = 30.0  # seconds
+# Minimum interval between getAll full-status requests on reconnect so rapid
+# reconnects cannot flood the wall controller.
+MQTT_FULL_STATUS_COOLDOWN: Final = 60.0  # seconds
 MQTT_TOPIC_PREFIX: Final = "actron-cloud"
 MQTT_PLATFORM_NEO: Final = "neo"
 MQTT_TOPIC_FULL_STATUS: Final = "mwc/full-status"
