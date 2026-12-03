@@ -8,6 +8,7 @@ import datetime as dt
 import inspect
 import json
 import logging
+import uuid
 from datetime import timedelta
 from hashlib import sha256
 from math import isfinite
@@ -1409,7 +1410,10 @@ class ActronDataCoordinator(DataUpdateCoordinator["CoordinatorData"]):
                     username = resolved_email
             elif isinstance(maybe_email, str):
                 username = maybe_email
-        client_id = f"ha-{self.device_id.lower()}-{details.user_id}"
+        # Use a per-session unique client_id so multiple Home Assistant instances
+        # (e.g. production + dev/beta) never share a deterministic MQTT ClientId
+        # and kick each other off the broker in a reconnect loop (MQTT §3.1.4).
+        client_id = f"ha-{self.device_id.lower()}-{uuid.uuid4().hex[:12]}"
         transport = create_push_transport(
             platform=self.api.platform,
             details=details,

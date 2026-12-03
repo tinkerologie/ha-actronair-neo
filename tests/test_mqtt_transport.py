@@ -565,7 +565,7 @@ def test_default_client_factory_non_tls_with_username_and_client_id():
     assert kwargs["username"] == "user@example.com"
     assert kwargs["password"] == "tok"
     assert kwargs["identifier"] == "cid"
-    assert kwargs["clean_session"] is False
+    assert kwargs["clean_session"] is True
 
 
 def test_default_client_factory_random_identifier_and_default_tls():
@@ -632,8 +632,17 @@ async def test_start_backoff_doubles_caps_and_resets(monkeypatch):
         client_factory=lambda _token: clients.pop(0),
     )
     t._reconnect_max = 1.0
+    t._stable_connection_seconds = 30.0
     sleeps: list[float] = []
     errors: list[str | None] = []
+
+    # Simulate the dropping client staying connected past the stability window
+    # so backoff resets to 0.5 on that disconnect.
+    clock = iter([100.0, 140.0, 200.0])
+    monkeypatch.setattr(
+        "custom_components.actronair_neo.api.push.mqtt_transport.monotonic",
+        lambda: next(clock, 200.0),
+    )
 
     async def _fake_sleep(delay: float) -> None:
         sleeps.append(delay)
@@ -644,7 +653,7 @@ async def test_start_backoff_doubles_caps_and_resets(monkeypatch):
     monkeypatch.setattr(SLEEP_PATH, _fake_sleep)
     await asyncio.wait_for(t.start(), timeout=5)
 
-    # 0.5 → 1.0 → capped at 1.0, reset to 0.5 by the successful connect,
+    # 0.5 → 1.0 → capped at 1.0, reset to 0.5 after stable session (40s >= 30s),
     # then doubling resumes.
     assert sleeps == [0.5, 1.0, 1.0, 0.5, 1.0]
     assert errors == [
@@ -658,6 +667,87 @@ async def test_start_backoff_doubles_caps_and_resets(monkeypatch):
     assert t.last_error == "MqttError"
     assert t.state is PushState.DISCONNECTED
     assert provider.await_count == 5
+
+
+@pytest.mark.asyncio
+async def test_start_rapid_drop_does_not_reset_backoff(monkeypatch):
+    """A session dropping before stability window must keep doubling backoff."""
+    clients: list = [
+        _DroppingClient(MqttError("kicked 1")),
+        _DroppingClient(MqttError("kicked 2")),
+        _DroppingClient(MqttError("kicked 3")),
+    ]
+    t = MqttPushTransport(
+        details=DETAILS,
+        serial="SER1",
+        token_provider=AsyncMock(return_value="tok"),
+        on_update=AsyncMock(),
+        client_factory=lambda _token: clients.pop(0),
+    )
+    t._stable_connection_seconds = 30.0
+    # Every connect+drop happens in 0.2s (< 30s stability threshold).
+    now = 100.0
+
+    def _tick() -> float:
+        nonlocal now
+        now += 0.2
+        return now
+
+    monkeypatch.setattr(
+        "custom_components.actronair_neo.api.push.mqtt_transport.monotonic",
+        _tick,
+    )
+    sleeps: list[float] = []
+
+    async def _fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        if not clients:
+            await t.stop()
+
+    monkeypatch.setattr(SLEEP_PATH, _fake_sleep)
+    await asyncio.wait_for(t.start(), timeout=5)
+
+    assert sleeps == [0.5, 1.0, 2.0]
+    assert t.reconnect_count == 3
+
+
+@pytest.mark.asyncio
+async def test_request_full_status_respects_cooldown(monkeypatch):
+    """Rapid reconnects must not flood the MWC with getAll publishes."""
+    now = 1000.0
+    monkeypatch.setattr(
+        "custom_components.actronair_neo.api.push.mqtt_transport.monotonic",
+        lambda: now,
+    )
+    t = _transport(AsyncMock())
+    t._full_status_cooldown = 60.0
+    client = _PublishRecorder()
+
+    await t._request_full_status(client)
+    assert len(client.calls) == 1
+
+    # Within cooldown → skipped
+    now = 1010.0
+    await t._request_full_status(client)
+    assert len(client.calls) == 1
+
+    # After cooldown → allowed again
+    now = 1061.0
+    await t._request_full_status(client)
+    assert len(client.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_dispatch_drops_nul_corrupted_payload_at_debug(caplog):
+    """NUL-corrupted MWC payloads are dropped cleanly at DEBUG, not WARNING."""
+    sink = AsyncMock()
+    t = _transport(sink)
+    corrupted = b'{"CheckTime":' + b"\x00" * 20
+    with caplog.at_level("DEBUG"):
+        await t._dispatch("actron-cloud/u1/neo/ser1/mwc/full-status", corrupted)
+    sink.assert_not_awaited()
+    assert "Dropping NUL-corrupted push payload" in caplog.text
+    assert not any(r.levelname == "WARNING" for r in caplog.records)
 
 
 @pytest.mark.asyncio

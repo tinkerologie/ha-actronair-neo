@@ -10,15 +10,18 @@ import logging
 import ssl
 import uuid
 from datetime import UTC, datetime
+from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 
 from aiomqtt import Client, MqttError
 
 from custom_components.actronair_neo.api.const import (
+    MQTT_FULL_STATUS_COOLDOWN,
     MQTT_KEEPALIVE,
     MQTT_PLATFORM_NEO,
     MQTT_RECONNECT_INITIAL,
     MQTT_RECONNECT_MAX,
+    MQTT_STABLE_CONNECTION_SECONDS,
     MQTT_TOPIC_APP_CMD,
     MQTT_TOPIC_CMD_RESPONSE,
     MQTT_TOPIC_FULL_STATUS,
@@ -75,6 +78,9 @@ class MqttPushTransport(PushTransport):
         self._running = False
         self._reconnect_initial: float = MQTT_RECONNECT_INITIAL
         self._reconnect_max: float = MQTT_RECONNECT_MAX
+        self._stable_connection_seconds: float = MQTT_STABLE_CONNECTION_SECONDS
+        self._full_status_cooldown: float = MQTT_FULL_STATUS_COOLDOWN
+        self._last_full_status_request: float | None = None
         base = f"{MQTT_TOPIC_PREFIX}/{details.user_id}/{MQTT_PLATFORM_NEO}/{serial}"
         self._app_cmd_topic = f"{base}/{MQTT_TOPIC_APP_CMD}"
         self._topics = [
@@ -93,9 +99,10 @@ class MqttPushTransport(PushTransport):
             "password": token,
             "keepalive": MQTT_KEEPALIVE,
             "identifier": identifier,
-            # When an explicit client_id is provided, allow persistent sessions;
-            # otherwise use a clean session for ephemeral random identifiers.
-            "clean_session": self._client_id is None,
+            # Always use a clean session: we re-subscribe and request full state
+            # on connect, and persistent sessions can trigger broker-side drops
+            # (MqttCodeError 128) or stale queued state on reconnect.
+            "clean_session": True,
         }
         if self._details.uses_tls:
             # Prefer the injected certifi-backed context; only fall back to a
@@ -110,10 +117,23 @@ class MqttPushTransport(PushTransport):
 
         Neo wall controllers only emit ``full-status-broadcast`` periodically
         (~15 min) unless prompted on ``.../app/cmd`` upon connect/reconnect.
+        Rate-limited by ``_full_status_cooldown`` so rapid reconnects cannot
+        flood the wall controller.
         """
         publish_fn = getattr(client, "publish", None)
         if not callable(publish_fn):
             return
+        now = monotonic()
+        if (
+            self._last_full_status_request is not None
+            and (now - self._last_full_status_request) < self._full_status_cooldown
+        ):
+            _LOGGER.debug(
+                "Skipping getAll full-status request (cooldown %.0fs active)",
+                self._full_status_cooldown,
+            )
+            return
+        self._last_full_status_request = now
         client_id_prefix = self._client_id or "HA"
         payload = json.dumps(
             {
@@ -127,17 +147,22 @@ class MqttPushTransport(PushTransport):
             if inspect.isawaitable(result):
                 await result
 
-    async def _dispatch(self, topic: str, payload: bytes) -> None:
-        """Route one incoming MQTT message to the sink or heartbeat tracker."""
-        if topic.endswith(MQTT_TOPIC_HEART_BEAT):
-            self._last_heartbeat = datetime.now(UTC)
-            self._state = PushState.CONNECTED
-            return
+    def _decode_payload(self, topic: str, payload: bytes) -> dict[str, Any] | None:
+        """Decode and validate a JSON object payload, dropping corrupted frames."""
+        if b"\x00" in payload:
+            nul_pos = payload.index(b"\x00")
+            _LOGGER.debug(
+                "Dropping NUL-corrupted push payload on %s at byte %s (len=%s)",
+                topic,
+                nul_pos,
+                len(payload),
+            )
+            return None
         try:
             data = loads_repairing_escapes(payload.decode("utf-8"))
         except UnicodeDecodeError:
             _LOGGER.debug("Dropping undecodable push message on %s", topic)
-            return
+            return None
         except json.JSONDecodeError as exc:
             _LOGGER.warning(
                 "Failed to decode JSON payload on %s at pos %s (fragment: %r): %s",
@@ -147,10 +172,20 @@ class MqttPushTransport(PushTransport):
                 exc,
             )
             _LOGGER.debug("Undecodable payload on %s: %s", topic, exc.doc)
-            return
+            return None
         if not isinstance(data, dict):
+            return None
+        return cast("dict[str, Any]", data)
+
+    async def _dispatch(self, topic: str, payload: bytes) -> None:
+        """Route one incoming MQTT message to the sink or heartbeat tracker."""
+        if topic.endswith(MQTT_TOPIC_HEART_BEAT):
+            self._last_heartbeat = datetime.now(UTC)
+            self._state = PushState.CONNECTED
             return
-        data = cast("dict[str, Any]", data)
+        data = self._decode_payload(topic, payload)
+        if data is None:
+            return
         if topic.endswith(MQTT_TOPIC_FULL_STATUS):
             kind = "full"
         elif topic.endswith(MQTT_TOPIC_STATUS_CHANGE):
@@ -198,17 +233,24 @@ class MqttPushTransport(PushTransport):
             self._details.uses_tls,
         )
         while self._running:
+            connected_at: float | None = None
             try:
                 self._state = PushState.CONNECTING
                 token = await self._token_provider()
                 async with self._client_factory(token) as client:
+                    connected_at = monotonic()
                     self._state = PushState.CONNECTED
                     self._last_error = None
-                    delay = self._reconnect_initial
                     for topic in self._topics:
                         await client.subscribe(topic)
                     await self._request_full_status(client)
                     async for message in client.messages:
+                        if (
+                            delay != self._reconnect_initial
+                            and (monotonic() - connected_at)
+                            >= self._stable_connection_seconds
+                        ):
+                            delay = self._reconnect_initial
                         await self._dispatch(str(message.topic), message.payload)  # type: ignore[arg-type]
             except asyncio.CancelledError:
                 raise
@@ -216,6 +258,11 @@ class MqttPushTransport(PushTransport):
                 if not self._running:
                     # stop() clears _running from another task while we await.
                     break  # type: ignore[unreachable]
+                if (
+                    connected_at is not None
+                    and (monotonic() - connected_at) >= self._stable_connection_seconds
+                ):
+                    delay = self._reconnect_initial
                 self._reconnect_count += 1
                 self._last_error = type(err).__name__
                 self._state = PushState.DISCONNECTED
