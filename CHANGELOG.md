@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Replaced the deprecated `homeassistant.components.cover.ATTR_POSITION` constant with `CoverServiceArgument.POSITION` for Home Assistant 2027.1+ readiness (#266, #270, #272).
+- Migrated options handling to `OptionsFlowWithReload` and removed the redundant config entry update listener so reauth and reconfigure reloads no longer trigger Home Assistant 2026.6+ deprecation warnings and token refreshes no longer invoke a listener (#272).
+
+### Changed
+
+- **Requires Home Assistant 2026.12.0 or later** (`hacs.json` minimum version updated).
+- Added Marketplace `categories` (`climate.heat_pumps_air_conditioning`) and `connectivity` (`cloud`) metadata to `manifest.json` (#272).
+- Standardized `StaticPathConfig` import in `frontend.py` to `homeassistant.components.http` (#272).
+- Development: moved `aiofiles` out of `[project.dependencies]` to the `dev` extra and updated `homeassistant` and `pytest-homeassistant` pins to `2026.12.3` from PyPI (#272).
+
 ## [2026.12.0] - 2026-12-03
 
 ### Fixed

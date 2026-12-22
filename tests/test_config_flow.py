@@ -579,10 +579,13 @@ class TestOptionsFlow:
             CONF_ENABLE_PUSH: True,
         }
 
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"],
-            {CONF_ENABLE_ZONE_CONTROL: True, CONF_ENABLE_PUSH: False},
-        )
+        with patch.object(
+            hass.config_entries, "async_schedule_reload"
+        ) as schedule_reload:
+            result = await hass.config_entries.options.async_configure(
+                result["flow_id"],
+                {CONF_ENABLE_ZONE_CONTROL: True, CONF_ENABLE_PUSH: False},
+            )
 
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert result["data"] == {
@@ -591,6 +594,33 @@ class TestOptionsFlow:
         }
         assert mock_config_entry.options[CONF_ENABLE_ZONE_CONTROL] is True
         assert mock_config_entry.options[CONF_ENABLE_PUSH] is False
+        schedule_reload.assert_called_once_with(mock_config_entry.entry_id)
+
+    @pytest.mark.asyncio
+    async def test_options_flow_unchanged_does_not_reload(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Submitting unchanged options does not trigger an unnecessary reload."""
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            data={},
+            options={CONF_ENABLE_ZONE_CONTROL: True, CONF_ENABLE_PUSH: False},
+            unique_id=MOCK_SERIAL,
+            version=2,
+        )
+        entry.add_to_hass(hass)
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        with patch.object(
+            hass.config_entries, "async_schedule_reload"
+        ) as schedule_reload:
+            result = await hass.config_entries.options.async_configure(
+                result["flow_id"],
+                {CONF_ENABLE_ZONE_CONTROL: True, CONF_ENABLE_PUSH: False},
+            )
+
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        schedule_reload.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_options_form_defaults_reflect_entry(

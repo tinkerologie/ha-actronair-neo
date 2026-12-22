@@ -238,41 +238,68 @@ async def test_handle_bulk_zone_operation(hass):
         await integration._handle_bulk_zone_operation(call)
 
 
-async def test_update_listener_zone_disable_removes_entities(hass):
-    """Test options update removes zone entities when disabling zone control."""
-    coordinator = MagicMock()
-    coordinator.device_id = "ABC123"
-    coordinator.enable_zone_control = True
-    coordinator.set_enable_zone_control = AsyncMock()
-    coordinator.async_request_refresh = AsyncMock()
+async def test_setup_entry_registers_no_update_listeners(
+    hass,
+    mock_config_entry,
+    mock_api,
+    mock_ac_status_response,
+):
+    """Setup does not attach update listeners (OptionsFlowWithReload owns reloads)."""
+    mock_api.get_ac_status = AsyncMock(return_value=mock_ac_status_response)
 
-    entry = MagicMock()
-    entry.runtime_data = coordinator
-    entry.entry_id = "entry1"
-    entry.options = {CONF_ENABLE_ZONE_CONTROL: False}
+    with patch(_PATCH_CREATE_API, return_value=mock_api):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
 
-    entity_registry = MagicMock()
-    entity_registry.async_remove = MagicMock()
-    entity_entries = [
-        MagicMock(unique_id="ABC123_zone_1_switch", entity_id="switch.zone_1"),
-        MagicMock(unique_id="ABC123_sensor_main", entity_id="sensor.main"),
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert not mock_config_entry.update_listeners
+
+
+async def test_options_disable_zone_control_reloads_and_removes_zone_entities(
+    hass,
+    mock_config_entry,
+    mock_api,
+    mock_ac_status_response,
+):
+    """Disabling zone control via options reloads and removes zone climate entities."""
+    mock_api.get_ac_status = AsyncMock(return_value=mock_ac_status_response)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        options={CONF_ENABLE_ZONE_CONTROL: True, CONF_ENABLE_PUSH: False},
+    )
+
+    with patch(_PATCH_CREATE_API, return_value=mock_api):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert mock_config_entry.state is ConfigEntryState.LOADED
+        assert mock_config_entry.runtime_data.enable_zone_control is True
+
+        result = await hass.config_entries.options.async_init(
+            mock_config_entry.entry_id
+        )
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_ENABLE_ZONE_CONTROL: False, CONF_ENABLE_PUSH: False},
+        )
+        await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.runtime_data.enable_zone_control is False
+    entity_registry = integration.er.async_get(hass)
+    zone_climates = [
+        entity_entry
+        for entity_entry in integration.er.async_entries_for_config_entry(
+            entity_registry, mock_config_entry.entry_id
+        )
+        if entity_entry.unique_id.startswith(
+            (
+                f"{mock_config_entry.runtime_data.device_id}_zone_",
+                f"{mock_config_entry.runtime_data.device_id}_climate_zone_",
+            )
+        )
     ]
-
-    hass.config_entries.async_reload = AsyncMock()
-
-    with (
-        patch(
-            "custom_components.actronair_neo.er.async_get", return_value=entity_registry
-        ),
-        patch(
-            "custom_components.actronair_neo.er.async_entries_for_config_entry",
-            return_value=entity_entries,
-        ),
-    ):
-        await integration.update_listener(hass, entry)
-
-    entity_registry.async_remove.assert_called_once_with("switch.zone_1")
-    hass.config_entries.async_reload.assert_called_once_with("entry1")
+    assert zone_climates == []
 
 
 async def test_async_remove_config_entry_device(hass):
