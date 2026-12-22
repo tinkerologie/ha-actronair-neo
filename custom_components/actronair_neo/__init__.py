@@ -265,7 +265,6 @@ async def async_setup_entry(
     await coordinator.async_initialize_zone_management()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(update_listener))
 
     await coordinator.async_start_push()
     entry.async_on_unload(coordinator.async_stop_push)
@@ -360,40 +359,6 @@ async def async_remove_config_entry_device(
     coordinator = config_entry.runtime_data
     active_identifier = (DOMAIN, coordinator.device_id)
     return active_identifier not in device_entry.identifiers
-
-
-# ── Options update listener ────────────────────────────────────
-
-
-async def update_listener(hass: HomeAssistant, entry: ActronAirNeoConfigEntry) -> None:
-    """Handle configuration entry updates."""
-    coordinator = entry.runtime_data
-    old_zone = coordinator.enable_zone_control
-    new_zone = entry.options.get(CONF_ENABLE_ZONE_CONTROL, False)
-    new_push = entry.options.get(CONF_ENABLE_PUSH, DEFAULT_ENABLE_PUSH)
-
-    # The listener fires on every entry update, including the periodic token
-    # refresh persisted into entry.data. Only a real options change warrants a
-    # reload — otherwise the integration would restart on every token refresh.
-    if new_zone == old_zone and new_push == coordinator.enable_push:
-        return
-
-    if old_zone and not new_zone:
-        entity_registry = er.async_get(hass)
-        entries = er.async_entries_for_config_entry(entity_registry, entry.entry_id)
-        # Check both old and new unique_id formats
-        zone_prefixes = (
-            f"{coordinator.device_id}_zone_",
-            f"{coordinator.device_id}_climate_zone_",
-        )
-        for entity_entry in entries:
-            if entity_entry.unique_id.startswith(zone_prefixes):
-                entity_registry.async_remove(entity_entry.entity_id)
-
-        await coordinator.set_enable_zone_control(enable=new_zone)
-        await coordinator.async_request_refresh()
-
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 # ── Service handlers ────────────────────────────────────────────

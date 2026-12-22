@@ -149,6 +149,8 @@ def _now_matching(reference: dt.datetime | None = None) -> dt.datetime:
 class ActronDataCoordinator(DataUpdateCoordinator["CoordinatorData"]):
     """Class to manage fetching ActronAir Neo data."""
 
+    config_entry: ConfigEntry | None
+
     def __init__(  # noqa: PLR0913
         self,
         hass: HomeAssistant,

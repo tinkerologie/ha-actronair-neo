@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.cover import (  # type: ignore[import-untyped]
-    ATTR_POSITION,
     CoverDeviceClass,
     CoverEntity,
     CoverEntityFeature,
+    CoverServiceArgument,
 )
 
 from .dashboard import DashboardRole
@@ -102,7 +102,7 @@ class ActronZoneDamperCover(ActronZoneEntity, CoverEntity):
 
     async def async_set_cover_position(self, **kwargs: Any) -> None:
         """Set the damper to a specific position (rounded to 5% increments)."""
-        position = kwargs[ATTR_POSITION]
+        position = kwargs[CoverServiceArgument.POSITION]
         # Round to nearest 5% increment per API requirement
         rounded = round(position / 5) * 5
         await self.coordinator.set_zone_airflow(self.zone_index, rounded)

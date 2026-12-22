@@ -19,19 +19,19 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "aiofiles",
     "aiomqtt>=2.0.0",
     "pydantic>=2.0.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    # Exact pin, paired with the pytest-homeassistant Core commit in
-    # [tool.uv.sources]: the plugin must match the Home Assistant release it was
-    # built from. Update both together (Dependabot ignores homeassistant). The pin
-    # lives here, not in the test extra, so HA Next can install `.[test]` with its
-    # own channel-specific Home Assistant and plugin.
-    "homeassistant==2026.11.0",
+    # Exact pins: the plugin must match the Home Assistant release it was
+    # built from. Update both together (Dependabot ignores homeassistant). The
+    # pins live here, not in the test extra, so HA Next can install `.[test]`
+    # with its own channel-specific Home Assistant and plugin.
+    "homeassistant==2026.12.3",
+    "pytest-homeassistant==2026.12.3",
+    "aiofiles",
     "colorlog>=6.12.0",
     "pre-commit>=4.6.1",
     "pyright>=1.1.411",
@@ -61,17 +61,6 @@ include = ["custom_components*"]
 # uv will read .python-version (3.14.2) and create .venv automatically.
 # Install everything: uv sync --all-extras
 python-preference = "managed"
-# homeassistant pins Pillow==12.3.0, which has open security advisories fixed
-# in 13.0.0. Pillow is only a dev/test dependency here (the integration never
-# imports it), so override the pin until Home Assistant moves to Pillow 13.
-override-dependencies = ["pillow>=13.0.0"]
-
-[tool.uv.sources]
-# Home Assistant's official test plugin ships inside Core. The 2026.11.0 PyPI
-# upload failed (home-assistant/core#190470), so install it from the commit
-# tagged 2026.11.0 until a matching PyPI release exists, then switch to an
-# exact `pytest-homeassistant==<HA version>` pin and drop this source.
-pytest-homeassistant = { git = "https://github.com/home-assistant/core.git", rev = "74cf5a49c63ed8d4d87717844bf14f79c28c9cea", subdirectory = "packages/pytest-homeassistant" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -229,6 +218,11 @@ reportIncompatibleMethodOverride = "error"
 # declare `available`/`device_info` differently. Pyright can't model either,
 # so every entity would warn; the rule is off rather than ignored per line.
 reportIncompatibleVariableOverride = "none"
+# Home Assistant 2026.12+ defines `Undefined` via `typing_extensions.Sentinel`,
+# which Pyright 1.1.414 resolves as `Unknown` on HA methods such as
+# `async_update_entry`, `async_update_entity`, `async_update_reload_and_abort`,
+# and `DataUpdateCoordinator.__init__`.
+reportUnknownMemberType = "none"
 
 [tool.mypy]
 python_version = "3.14"
