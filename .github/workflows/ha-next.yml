@@ -47,7 +47,17 @@ jobs:
         run: |
           uv venv --python "$(cat .python-version)" "$HA_NEXT_ENV"
           test -n "$HA_SPEC"
-          uv pip install --python "$HA_NEXT_ENV/bin/python" "$HA_SPEC" \
+          # Install Home Assistant first without dependencies so we can locate
+          # its bundled package_constraints.txt and apply HA's tested pins to
+          # transitive packages (such as habluetooth) in both install steps.
+          uv pip install --python "$HA_NEXT_ENV/bin/python" --no-deps "$HA_SPEC"
+          HA_CONSTRAINTS=$("$HA_NEXT_ENV/bin/python" script/ha-next/package_constraints.py)
+          CONSTRAINTS_ARGS=()
+          if [[ -n "$HA_CONSTRAINTS" && -f "$HA_CONSTRAINTS" ]]; then
+            CONSTRAINTS_ARGS=(-c "$HA_CONSTRAINTS")
+          fi
+          uv pip install --python "$HA_NEXT_ENV/bin/python" \
+            ${CONSTRAINTS_ARGS[@]+"${CONSTRAINTS_ARGS[@]}"} "$HA_SPEC" \
             'aiomqtt>=2.0.0' 'pydantic>=2.0.0' aiofiles
           uv pip install --python "$HA_NEXT_ENV/bin/python" --no-deps .
       - name: Import smoke check
@@ -78,11 +88,17 @@ jobs:
         env:
           HA_SPEC: ${{ steps.resolve.outputs.ha_spec }}
           HARNESS_SPEC: ${{ steps.resolve.outputs.harness_spec }}
+          HA_CONSTRAINTS: ${{ steps.install.outputs.constraints_file }}
         run: |
           # --no-sources: the project's [tool.uv.sources] Core pin must not
           # override this channel's plugin.
-          uv pip install --python "$HA_NEXT_ENV/bin/python" --no-sources '.[test]' \
-            "$HA_SPEC" "$HARNESS_SPEC"
+          CONSTRAINTS_ARGS=()
+          if [[ -n "$HA_CONSTRAINTS" && -f "$HA_CONSTRAINTS" ]]; then
+            CONSTRAINTS_ARGS=(-c "$HA_CONSTRAINTS")
+          fi
+          uv pip install --python "$HA_NEXT_ENV/bin/python" \
+            ${CONSTRAINTS_ARGS[@]+"${CONSTRAINTS_ARGS[@]}"} \
+            --no-sources '.[test]' "$HA_SPEC" "$HARNESS_SPEC"
           if uv pip show --python "$HA_NEXT_ENV/bin/python" pytest-homeassistant-custom-component >/dev/null 2>&1; then
             echo 'The retired pytest-homeassistant-custom-component is installed.' >&2
             exit 1

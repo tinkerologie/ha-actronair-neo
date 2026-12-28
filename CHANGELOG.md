@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Development: HA Next now installs each channel's runtime and test dependencies with Home Assistant's bundled `package_constraints.txt` so floating transitive packages (such as `habluetooth` 10.x on Home Assistant 2026.12.3) stay aligned with the channel's tested pins (#275).
 - Replaced the deprecated `homeassistant.components.cover.ATTR_POSITION` constant with `CoverServiceArgument.POSITION` for Home Assistant 2027.1+ readiness (#266, #270, #272).
 - Migrated options handling to `OptionsFlowWithReload` and removed the redundant config entry update listener so reauth and reconfigure reloads no longer trigger Home Assistant 2026.6+ deprecation warnings and token refreshes no longer invoke a listener (#272).
 
