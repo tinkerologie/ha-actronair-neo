@@ -118,8 +118,10 @@ Core tag of the same version. The `dev` channel resolves Core `dev` to one commi
 and installs Home Assistant and the in-tree plugin from that commit. Each channel
 runs tests when a plugin source exists; when none does, tests are skipped and
 the summary and issue record why. Both channels check imports and run Hassfest against that
-channel's Core version. Failures open or update one `ha-next` + `bug` issue per
-channel; passing checks close the issue.
+channel's Core version, installing dependencies with Home Assistant's bundled
+`package_constraints.txt` so floating transitive packages (such as `habluetooth`)
+stay aligned with the tested Home Assistant release. Failures open or update one
+`ha-next` + `bug` issue per channel; passing checks close the issue.
 
 **HA Developer Blog** scans the latest seven days weekly. Manual dispatch accepts
 a positive `days` window. Change-announcing inline code and related tables are
